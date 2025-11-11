@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mobile Chess</title>
+<style>
+  body{margin:0;font-family:system-ui;background:#0b1220;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;}
+  table{border-collapse:collapse;width:90vmin;height:90vmin;table-layout:fixed;}
+  td{width:12.5%;height:12.5%;text-align:center;vertical-align:middle;font-size:6vmin;user-select:none;cursor:pointer;}
+  .light{background:#f0d9b5;color:#222;}
+  .dark{background:#b58863;color:#111;}
+  .highlight{outline:4px solid #2b6cb0;outline-offset:-2px;}
+  .hud{margin-bottom:10px;display:flex;gap:10px;align-items:center;}
+  button{padding:8px 12px;border-radius:10px;border:none;background:rgba(255,255,255,0.1);color:#fff;font-size:14px;}
+</style>
+</head>
+<body>
+<div class="hud">
+  <button id="reset">Reset</button>
+  <button id="undo">Undo</button>
+  <div id="turnDisplay">Turn: White</div>
+</div>
+<table id="board"></table>
+
+<script>
+const PIECES = { 'r':'♜','n':'♞','b':'♝','q':'♛','k':'♚','p':'♟', 'R':'♖','N':'♘','B':'♗','Q':'♕','K':'♔','P':'♙' };
+const boardEl = document.getElementById('board');
+const turnEl = document.getElementById('turnDisplay');
+const resetBtn = document.getElementById('reset');
+const undoBtn = document.getElementById('undo');
+
+let state = { board: [], whiteToMove: true, history: [] };
+let selected = null;
+
+function startBoard(){
+  return [
+    ['r','n','b','q','k','b','n','r'],
+    ['p','p','p','p','p','p','p','p'],
+    [null,null,null,null,null,null,null,null],
+    [null,null,null,null,null,null,null,null],
+    [null,null,null,null,null,null,null,null],
+    [null,null,null,null,null,null,null,null],
+    ['P','P','P','P','P','P','P','P'],
+    ['R','N','B','Q','K','B','N','R']
+  ];
+}
+
+function copyBoard(b){ return b.map(r=>r.slice()); }
+function reset(){ state.board=startBoard(); state.whiteToMove=true; state.history=[]; selected=null; render(); }
+function undo(){ if(state.history.length===0) return; const prev=state.history.pop(); state.board=copyBoard(prev.board); state.whiteToMove=prev.whiteToMove; selected=null; render(); }
+
+resetBtn.addEventListener('click', reset);
+undoBtn.addEventListener('click', undo);
+
+function render(){
+  boardEl.innerHTML='';
+  for(let r=0;r<8;r++){
+    const row = document.createElement('tr');
+    for(let c=0;c<8;c++){
+      const cell = document.createElement('td');
+      cell.dataset.r=r;
+      cell.dataset.c=c;
+      const isLight = (r+c)%2===0;
+      cell.className = isLight?'light':'dark';
+      const piece = state.board[r][c];
+      if(piece) cell.textContent = PIECES[piece];
+      if(selected && selected.r===r && selected.c===c) cell.classList.add('highlight');
+      cell.addEventListener('click', onCellTap);
+      row.appendChild(cell);
+    }
+    boardEl.appendChild(row);
+  }
+  turnEl.textContent='Turn: '+(state.whiteToMove?'White':'Black');
+}
+
+function onCellTap(e){
+  const r = Number(e.currentTarget.dataset.r);
+  const c = Number(e.currentTarget.dataset.c);
+  const piece = state.board[r][c];
+  const turnWhite = state.whiteToMove;
+  const isWhitePiece = piece && piece===piece.toUpperCase();
+  const isBlackPiece = piece && piece===piece.toLowerCase();
+
+  if(selected){
+    if(canMove(selected.r,selected.c,r,c)){
+      state.history.push({board:copyBoard(state.board),whiteToMove:state.whiteToMove});
+      movePiece(selected.r,selected.c,r,c);
+      selected = null;
+      render();
+      return;
+    }
+    if(piece && ((turnWhite && isWhitePiece)||(!turnWhite && isBlackPiece))){
+      selected={r,c};
+      render();
+      return;
+    }
+    selected=null;
+    render();
+  } else {
+    if(piece && ((turnWhite && isWhitePiece)||(!turnWhite && isBlackPiece))){
+      selected={r,c};
+      render();
+    }
+  }
+}
+
+function movePiece(r1,c1,r2,c2){
+  const p = state.board[r1][c1];
+  state.board[r1][c1] = null;
+  state.board[r2][c2] = p;
+  if(p==='P' && r2===0) state.board[r2][c2]='Q';
+  if(p==='p' && r2===7) state.board[r2][c2]='q';
+  state.whiteToMove=!state.whiteToMove;
+}
+
+function canMove(r1,c1,r2,c2){
+  const p = state.board[r1][c1]; if(!p) return false;
+  const target = state.board[r2][c2];
+  const isWhite = p===p.toUpperCase();
+  if(target && ((isWhite && target===target.toUpperCase())||(!isWhite && target===target.toLowerCase()))) return false;
+  const dr=r2-r1, dc=c2-c1; const t=p.toLowerCase();
+  if(t==='p'){ const dir=isWhite?-1:1; if(dc===0 && dr===dir && !target) return true; if(dc===0 && dr===2*dir && ((isWhite?r1===6:r1===1)) && !target && !state.board[r1+dir][c1]) return true; if(Math.abs(dc)===1 && dr===dir && target) return true; return false; }
+  if(t==='n') return (Math.abs(dr)==2 && Math.abs(dc)==1)||(Math.abs(dr)==1 && Math.abs(dc)==2);
+  if(t==='b') return Math.abs(dr)===Math.abs(dc) && pathClear(r1,c1,r2,c2);
+  if(t==='r') return (dr===0 || dc===0) && pathClear(r1,c1,r2,c2);
+  if(t==='q') return ((dr===0 || dc===0)||(Math.abs(dr)===Math.abs(dc))) && pathClear(r1,c1,r2,c2);
+  if(t==='k') return Math.abs(dr)<=1 && Math.abs(dc)<=1;
+  return false;
+}
+
+function pathClear(r1,c1,r2,c2){ const dr=Math.sign(r2-r1); const dc=Math.sign(c2-c1); let r=r1+dr, c=c1+dc; while(r!==r2 || c!==c2){ if(state.board[r][c]) return false; r+=dr; c+=dc; } return true; }
+
+reset();
+</script>
+</body>
+</html>
